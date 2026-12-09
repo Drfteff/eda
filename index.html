@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#121212">
+<title>Еда</title>
+<!--
+  Мини-приложение «Еда» (бот @mybigfood_bot): меню на неделю, рецепты, рацион и закупки — для владельца и Ксюши.
+  Данные зашифрованы (data.enc, AES-256). Ключ приходит в кнопке бота (?k=…), страница запоминает его
+  в телефоне и сразу убирает из адреса. Тема — спокойная тёмная для чтения (как «Ночь» в «Дне»).
+-->
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#121212;--surface:#1d1d1f;--line:rgba(255,255,255,.07);--text:#e8e6e3;--dim:rgba(232,230,227,.70);--faint:rgba(232,230,227,.50);
+  --orange:#e89a4a;--green:#5cc98a;--blue:#7ab8e0;--violet:#a98bd8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text)}
+body{font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;
+  padding:calc(env(safe-area-inset-top,0px) + 14px) 14px calc(env(safe-area-inset-bottom,0px) + 30px);max-width:640px;margin:0 auto}
+h1{font-size:30px;font-weight:800;letter-spacing:-.4px;margin:4px 2px 2px}
+.sub{color:var(--dim);font-size:15px;margin:0 2px 6px}
+.card{background:var(--surface);border-radius:22px;padding:16px;margin:12px 0;box-shadow:inset 0 0 0 1px var(--line)}
+.tint{background:linear-gradient(rgba(232,154,74,.10),rgba(232,154,74,.10)),var(--surface)}
+.ct{font-size:13px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--dim);margin:0 0 10px}
+.big{font-size:26px;font-weight:800;line-height:1.2;letter-spacing:-.3px}
+.chip{display:inline-block;margin-top:10px;padding:6px 12px;border-radius:999px;font-size:14px;font-weight:600;background:rgba(232,154,74,.17)}
+.row{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line)} .ct+.row{border-top:0;padding-top:2px}
+.row .d{flex:none;width:58px;font-weight:700;font-size:14px;color:var(--dim);padding-top:2px}
+.row .d.now{color:var(--orange)}
+.row b{display:block;font-size:16.5px} .row small{display:block;color:var(--dim);font-size:14.5px;margin-top:2px}
+ul{list-style:none;margin:0;padding:0} li{padding:9px 0;border-top:1px solid var(--line);font-size:16px} li:first-child{border-top:0;padding-top:2px}
+details summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center}
+details summary::-webkit-details-marker{display:none}
+details summary .ct{margin:0} details summary::after{content:"›";color:var(--faint);font-size:20px} details[open] summary::after{content:"⌄"}
+details[open] summary{margin-bottom:10px}
+.empty{color:var(--faint);text-align:center;padding:40px 10px}
+.foot{color:var(--faint);font-size:13px;text-align:center;margin-top:18px}
+</style>
+</head>
+<body>
+<main id="m"><div class="empty">Загружаю меню…</div></main>
+<script>
+"use strict";
+const LS = "eda-k", BLOB = "eda-blob";
+const h = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const b64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "="), c => c.charCodeAt(0));
+const tw = window.Telegram?.WebApp;
+try { tw?.ready(); tw?.expand(); tw?.setHeaderColor?.("#121212"); tw?.setBackgroundColor?.("#121212"); } catch (e) {}
+
+function takeKey() {
+  const q = new URLSearchParams(location.search).get("k") || (location.hash.match(/k=([A-Za-z0-9_-]{43})/) || [])[1];
+  if (q && /^[A-Za-z0-9_-]{43}$/.test(q)) { localStorage.setItem(LS, q); history.replaceState(null, "", location.pathname); }
+  return localStorage.getItem(LS);
+}
+async function decrypt(blob, k) {
+  const raw = Uint8Array.from(atob(blob.trim()), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("raw", b64u(k), {name: "AES-CBC"}, false, ["decrypt"]);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: "AES-CBC", iv: raw.slice(0, 16)}, key, raw.slice(16))));
+}
+const list = (title, arr, open) => arr?.length ? `<div class="card"><details ${open ? "open" : ""}><summary><span class="ct">${title}</span></summary><ul>${arr.map(x => `<li>${h(x)}</li>`).join("")}</ul></details></div>` : "";
+
+function render(D) {
+  const w = D.week || [], d0 = w[0] || {};
+  let html = `<h1>🍳 Еда</h1><div class="sub">${h(d0.wd || "")} ${h(d0.dm || "")} · меню, рецепты и закупки</div>`;
+  if (d0.dinner) html += `<div class="card tint"><div class="ct">Сегодня на ужин</div><div class="big">${h(d0.dinner)}</div>${d0.ingr ? `<div class="sub" style="margin:8px 0 0">${h(d0.ingr)}</div>` : ""}${d0.side ? `<span class="chip">🍚 ${h(d0.side)}</span>` : ""}</div>`;
+  if (w.length > 1) html += `<div class="card"><div class="ct">Ужины на неделю</div>${w.map((x, i) => `<div class="row"><span class="d ${i ? "" : "now"}">${h(x.wd)} ${h(x.dm)}</span><span><b>${h(x.dinner)}</b><small>${h(x.ingr || "")}${x.side ? " · гарнир: " + h(x.side) : ""}</small></span></div>`).join("")}</div>`;
+  html += list("🥗 Рацион на день", D.day, true) + list("🧑‍🍳 Готовка", D.cook) + list("🛒 Что брать в Penny", D.penny) +
+    list("🗓 Закупки по неделям", D.weeks) + list("🧺 Список на месяц (METRO)", D.month) + list("🥫 Запас на чёрный день", D.stock) + list("💡 Как платить меньше", D.save);
+  html += `<div class="foot">Обновлено ${h((D.built || "").replace("T", " "))} · меню собирает Claude</div>`;
+  document.getElementById("m").innerHTML = html;
+}
+async function boot() {
+  const k = takeKey(), m = document.getElementById("m");
+  if (!k) { m.innerHTML = `<div class="empty">Открой меню кнопкой в боте @mybigfood_bot</div>`; return; }
+  const saved = localStorage.getItem(BLOB);
+  if (saved) { try { render(await decrypt(saved, k)); } catch (e) {} }
+  try {
+    const r = await fetch("data.enc?t=" + Date.now(), {cache: "no-store"});
+    if (!r.ok) throw new Error(r.status);
+    const blob = await r.text();
+    render(await decrypt(blob, k)); localStorage.setItem(BLOB, blob);
+  } catch (e) {
+    if (!saved) m.innerHTML = `<div class="empty">${e.name === "OperationError" ? "Ключ не подходит — открой меню кнопкой в боте заново" : "Не загрузилось — проверь интернет"}</div>`;
+  }
+}
+boot();
+</script>
+</body>
+</html>
